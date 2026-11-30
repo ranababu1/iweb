@@ -201,14 +201,14 @@ function iweb_is_faq_view() {
 }
 
 /**
- * Check whether the current view uses the Start a project template.
+ * Check whether the current view uses the Start a project or Get a demo template.
  *
  * @since 1.10.0
  *
  * @return bool True on pages using the Start a project template.
  */
 function iweb_is_contact_view() {
-	return is_page_template( 'page-templates/start-project.php' );
+	return is_page_template( 'page-templates/start-project.php' ) || is_page_template( 'page-templates/get-a-demo.php' );
 }
 
 /**
