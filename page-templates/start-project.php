@@ -4,22 +4,14 @@
  * Template Post Type: page
  *
  * All copy for the Start a project (contact) page lives in this file. The
- * form is handled by inc/contact-form.php. Styling lives in
+ * form is handled by inc/contact-form.php, with bot checks and HubSpot
+ * delivery in inc/lead-forms.php. Styling lives in
  * assets/css/contact.css and behavior in assets/js/contact.js, loaded only
  * for this template.
  *
  * @package iweb
  * @since 1.10.0
  */
-
-$iweb_status = isset( $_GET['iweb_contact'] ) ? sanitize_key( wp_unslash( $_GET['iweb_contact'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-$iweb_notices = array(
-	'sent'    => array( 'success', __( 'Thank you! Your enquiry has been sent. We\'ll get back to you within 1 business day.', 'iweb' ) ),
-	'invalid' => array( 'error', __( 'Please check the required fields and try again.', 'iweb' ) ),
-	'spam'    => array( 'error', __( 'Please wait a minute before sending another enquiry.', 'iweb' ) ),
-	'upload'  => array( 'error', __( 'We couldn\'t accept an attachment. Files must be under 10MB and a common document or image type.', 'iweb' ) ),
-	'failed'  => array( 'error', __( 'Sorry, we couldn\'t send your enquiry. Please email us directly instead.', 'iweb' ) ),
-);
 
 $iweb_promises = array(
 	array( 'chat', __( 'Quick response', 'iweb' ), __( 'We usually reply within 1 business day.', 'iweb' ) ),
@@ -85,20 +77,10 @@ get_header();
 			<h2><?php esc_html_e( 'Tell us about your project', 'iweb' ); ?></h2>
 			<p class="contact-form-card__sub"><?php esc_html_e( 'Fill in the details below and we\'ll get back to you soon.', 'iweb' ); ?></p>
 
-			<?php if ( isset( $iweb_notices[ $iweb_status ] ) ) : ?>
-				<div class="notice notice--<?php echo esc_attr( $iweb_notices[ $iweb_status ][0] ); ?>" role="<?php echo 'success' === $iweb_notices[ $iweb_status ][0] ? 'status' : 'alert'; ?>">
-					<?php echo esc_html( $iweb_notices[ $iweb_status ][1] ); ?>
-				</div>
-			<?php endif; ?>
+			<?php iweb_lead_notice(); ?>
 
 			<form class="contact-form" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" method="post" enctype="multipart/form-data">
 				<input type="hidden" name="action" value="iweb_contact">
-				<?php wp_nonce_field( 'iweb_contact', 'iweb_contact_nonce' ); ?>
-
-				<div class="field-hp" aria-hidden="true">
-					<label for="iweb_hp"><?php esc_html_e( 'Leave this field empty', 'iweb' ); ?></label>
-					<input type="text" id="iweb_hp" name="iweb_hp" tabindex="-1" autocomplete="off">
-				</div>
 
 				<div class="field">
 					<label for="cf-name"><?php esc_html_e( 'Your name', 'iweb' ); ?> <span aria-hidden="true">*</span></label>
@@ -120,8 +102,8 @@ get_header();
 					<label for="cf-type"><?php esc_html_e( 'Project type', 'iweb' ); ?> <span aria-hidden="true">*</span></label>
 					<select id="cf-type" name="project_type" required>
 						<option value=""><?php esc_html_e( 'Select a service', 'iweb' ); ?></option>
-						<?php foreach ( iweb_contact_project_types() as $iweb_opt ) : ?>
-							<option value="<?php echo esc_attr( $iweb_opt ); ?>"><?php echo esc_html( $iweb_opt ); ?></option>
+						<?php foreach ( iweb_lead_services() as $iweb_key => $iweb_opt ) : ?>
+							<option value="<?php echo esc_attr( $iweb_key ); ?>"><?php echo esc_html( $iweb_opt ); ?></option>
 						<?php endforeach; ?>
 					</select>
 				</div>
@@ -129,8 +111,8 @@ get_header();
 					<label for="cf-budget"><?php esc_html_e( 'Budget range', 'iweb' ); ?></label>
 					<select id="cf-budget" name="budget">
 						<option value=""><?php esc_html_e( 'Select budget range', 'iweb' ); ?></option>
-						<?php foreach ( iweb_contact_budgets() as $iweb_opt ) : ?>
-							<option value="<?php echo esc_attr( $iweb_opt ); ?>"><?php echo esc_html( $iweb_opt ); ?></option>
+						<?php foreach ( iweb_lead_budgets() as $iweb_key => $iweb_opt ) : ?>
+							<option value="<?php echo esc_attr( $iweb_key ); ?>"><?php echo esc_html( $iweb_opt ); ?></option>
 						<?php endforeach; ?>
 					</select>
 				</div>
@@ -148,6 +130,7 @@ get_header();
 					</label>
 					<input type="file" id="cf-files" name="attachments[]" multiple class="screen-reader-text">
 				</div>
+				<?php iweb_lead_form_guard( 'contact' ); ?>
 				<div class="field field--full">
 					<button type="submit" class="btn btn--light"><?php esc_html_e( 'Submit project enquiry', 'iweb' ); ?> <?php echo iweb_icon( 'arrow' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></button>
 				</div>
