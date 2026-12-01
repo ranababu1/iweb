@@ -1,10 +1,10 @@
 <?php
 /**
- * Project enquiry form handling.
+ * Lead form handling for the Contact (Start a project) and Get a demo forms.
  *
- * The form on the Start a project template posts to admin-post.php. The
- * handler validates the request, emails the enquiry (with any attachments)
- * and redirects back with a status flag.
+ * Both forms post to admin-post.php. The handler runs the bot checks from
+ * inc/lead-forms.php, validates the fields, sends the lead to HubSpot,
+ * emails a copy (with any attachments) and redirects back with a status.
  *
  * @package iweb
  * @since 1.10.0
@@ -26,107 +26,60 @@ function iweb_contact_email() {
 }
 
 /**
- * Project types offered in the form.
+ * Read a posted text field.
  *
- * @since 1.10.0
- *
- * @return string[]
+ * @param string $key Field name.
+ * @return string
  */
-function iweb_contact_project_types() {
-	return apply_filters(
-		'iweb_contact_project_types',
-		array(
-			__( 'Get found (SEO, AEO, GEO)', 'iweb' ),
-			__( 'Turn visitors into customers', 'iweb' ),
-			__( 'Automate the busywork', 'iweb' ),
-			__( 'Know what\'s working', 'iweb' ),
-			__( 'Custom development', 'iweb' ),
-			__( 'Not sure yet', 'iweb' ),
-		)
-	);
+function iweb_lead_post( $key ) {
+	return isset( $_POST[ $key ] ) ? sanitize_text_field( wp_unslash( $_POST[ $key ] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
 }
 
 /**
- * Budget ranges offered in the form.
+ * Handle a lead form submission (Contact or Get a demo).
  *
- * @since 1.10.0
- *
- * @return string[]
- */
-function iweb_contact_budgets() {
-	return apply_filters(
-		'iweb_contact_budgets',
-		array(
-			__( 'Under $2,000', 'iweb' ),
-			__( '$2,000 – $5,000', 'iweb' ),
-			__( '$5,000 – $10,000', 'iweb' ),
-			__( '$10,000+', 'iweb' ),
-			__( 'Not sure yet', 'iweb' ),
-		)
-	);
-}
-
-/**
- * Redirect back to the form with a status flag.
- *
- * @since 1.10.0
- *
- * @param string $status Status: sent, invalid, spam, upload or failed.
- * @return void
- */
-function iweb_contact_redirect( $status ) {
-	$back = wp_get_referer();
-	$back = $back ? $back : home_url( '/contact' );
-
-	wp_safe_redirect( add_query_arg( 'iweb_contact', $status, remove_query_arg( 'iweb_contact', $back ) ) . '#enquiry' );
-	exit;
-}
-
-/**
- * Handle a project enquiry submission.
+ * Bot checks live in inc/lead-forms.php. A lead counts as received when
+ * HubSpot accepts it or the notification email goes out, so a HubSpot
+ * outage never loses a lead.
  *
  * @since 1.10.0
  *
  * @return void
  */
 function iweb_handle_contact_form() {
-	if ( ! isset( $_POST['iweb_contact_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['iweb_contact_nonce'] ) ), 'iweb_contact' ) ) {
-		iweb_contact_redirect( 'invalid' );
+	$form  = 'iweb_demo' === iweb_lead_post( 'action' ) ? 'demo' : 'contact';
+	$forms = iweb_lead_forms();
+
+	iweb_lead_check_human( $form );
+
+	$name     = iweb_lead_post( 'name' );
+	$email    = isset( $_POST['email'] ) ? sanitize_email( wp_unslash( $_POST['email'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+	$company  = iweb_lead_post( 'company' );
+	$website  = isset( $_POST['website'] ) ? esc_url_raw( wp_unslash( $_POST['website'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+	$service  = iweb_lead_post( 'project_type' );
+	$budget   = iweb_lead_post( 'budget' );
+	$timeline = iweb_lead_post( 'timeline' );
+	$details  = isset( $_POST['details'] ) ? sanitize_textarea_field( wp_unslash( $_POST['details'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+
+	$services  = iweb_lead_services();
+	$budgets   = iweb_lead_budgets();
+	$timelines = iweb_lead_timelines();
+
+	if ( '' === $name || ! is_email( $email ) || ! isset( $services[ $service ] ) || '' === $details ) {
+		iweb_lead_redirect( 'invalid' );
 	}
 
-	// Honeypot: real visitors never see or fill this field.
-	if ( ! empty( $_POST['iweb_hp'] ) ) {
-		iweb_contact_redirect( 'sent' );
+	if ( 'demo' === $form && '' === $company ) {
+		iweb_lead_redirect( 'invalid' );
 	}
 
-	// One enquiry per minute per visitor.
-	$ip_key = 'iweb_contact_' . md5( isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '' );
+	$budget   = isset( $budgets[ $budget ] ) ? $budget : '';
+	$timeline = isset( $timelines[ $timeline ] ) ? $timeline : '';
 
-	if ( get_transient( $ip_key ) ) {
-		iweb_contact_redirect( 'spam' );
-	}
-
-	$name    = isset( $_POST['name'] ) ? sanitize_text_field( wp_unslash( $_POST['name'] ) ) : '';
-	$email   = isset( $_POST['email'] ) ? sanitize_email( wp_unslash( $_POST['email'] ) ) : '';
-	$company = isset( $_POST['company'] ) ? sanitize_text_field( wp_unslash( $_POST['company'] ) ) : '';
-	$website = isset( $_POST['website'] ) ? esc_url_raw( wp_unslash( $_POST['website'] ) ) : '';
-	$type    = isset( $_POST['project_type'] ) ? sanitize_text_field( wp_unslash( $_POST['project_type'] ) ) : '';
-	$budget  = isset( $_POST['budget'] ) ? sanitize_text_field( wp_unslash( $_POST['budget'] ) ) : '';
-	$details = isset( $_POST['details'] ) ? sanitize_textarea_field( wp_unslash( $_POST['details'] ) ) : '';
-
-	if ( '' === $name || ! is_email( $email ) || ! in_array( $type, iweb_contact_project_types(), true ) || '' === $details ) {
-		iweb_contact_redirect( 'invalid' );
-	}
-
-	if ( '' !== $budget && ! in_array( $budget, iweb_contact_budgets(), true ) ) {
-		$budget = '';
-	}
-
-	// Attachments: up to 3 files, 10MB each, WordPress-allowed types only.
+	// Attachments (Contact form only): up to 3 files, 10MB each, allowed types only.
 	$attachments = array();
-	$uploaded    = array();
 
-	if ( ! empty( $_FILES['attachments']['name'][0] ) ) {
+	if ( 'contact' === $form && ! empty( $_FILES['attachments']['name'][0] ) ) {
 		require_once ABSPATH . 'wp-admin/includes/file.php';
 
 		$count = min( 3, count( $_FILES['attachments']['name'] ) );
@@ -145,49 +98,87 @@ function iweb_handle_contact_form() {
 			);
 
 			if ( UPLOAD_ERR_OK !== $file['error'] || $file['size'] > 10 * MB_IN_BYTES ) {
-				iweb_contact_redirect( 'upload' );
+				iweb_lead_delete_files( $attachments );
+				iweb_lead_redirect( 'upload' );
 			}
 
 			$result = wp_handle_upload( $file, array( 'test_form' => false ) );
 
 			if ( ! empty( $result['error'] ) ) {
-				iweb_contact_redirect( 'upload' );
+				iweb_lead_delete_files( $attachments );
+				iweb_lead_redirect( 'upload' );
 			}
 
-			$uploaded[]    = $result['file'];
 			$attachments[] = $result['file'];
 		}
 	}
 
+	list( $first, $last ) = iweb_lead_split_name( $name );
+
+	$hubspot = iweb_lead_send_to_hubspot(
+		$form,
+		array(
+			'firstname'            => $first,
+			'lastname'             => $last,
+			'email'                => $email,
+			'company'              => $company,
+			'website'              => $website,
+			'iws_service_interest' => $service,
+			'iws_budget'           => $budget,
+			'iws_timeline'         => $timeline,
+			'message'              => $details,
+			'iws_lead_source'      => $forms[ $form ]['source'],
+		)
+	);
+
+	if ( null === $hubspot ) {
+		error_log( 'iweb lead form: HubSpot is not configured, lead sent by email only.' ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log
+	}
+
 	$lines = array(
+		'Form: ' . $forms[ $form ]['label'],
+		'HubSpot: ' . ( true === $hubspot ? 'saved' : ( false === $hubspot ? 'FAILED, add this lead by hand' : 'not configured' ) ),
+		'',
 		'Name: ' . $name,
 		'Email: ' . $email,
 		'Company: ' . $company,
 		'Website: ' . $website,
-		'Project type: ' . $type,
-		'Budget: ' . $budget,
+		'Service: ' . $services[ $service ],
+		'Budget: ' . ( $budget ? $budgets[ $budget ] : '' ),
+		'Timeline: ' . ( $timeline ? $timelines[ $timeline ] : '' ),
 		'',
 		$details,
 	);
 
 	$headers = array( 'Reply-To: ' . $name . ' <' . $email . '>' );
-	$subject = sprintf( '[%s] Project enquiry from %s', wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ), $name );
+	$subject = sprintf( '[%s] %s from %s', wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ), $forms[ $form ]['label'], $name );
 	$sent    = wp_mail( iweb_contact_email(), $subject, implode( "\n", $lines ), $headers, $attachments );
 
 	// Files only exist to be attached; do not keep them on the server.
-	foreach ( $uploaded as $path ) {
-		wp_delete_file( $path );
+	iweb_lead_delete_files( $attachments );
+
+	if ( true !== $hubspot && ! $sent ) {
+		iweb_lead_redirect( 'failed' );
 	}
 
-	if ( ! $sent ) {
-		iweb_contact_redirect( 'failed' );
-	}
-
-	set_transient( $ip_key, 1, MINUTE_IN_SECONDS );
-	iweb_contact_redirect( 'sent' );
+	iweb_lead_redirect( 'sent' );
 }
 add_action( 'admin_post_nopriv_iweb_contact', 'iweb_handle_contact_form' );
 add_action( 'admin_post_iweb_contact', 'iweb_handle_contact_form' );
+add_action( 'admin_post_nopriv_iweb_demo', 'iweb_handle_contact_form' );
+add_action( 'admin_post_iweb_demo', 'iweb_handle_contact_form' );
+
+/**
+ * Delete uploaded attachment files.
+ *
+ * @param string[] $paths File paths.
+ * @return void
+ */
+function iweb_lead_delete_files( $paths ) {
+	foreach ( $paths as $path ) {
+		wp_delete_file( $path );
+	}
+}
 
 /**
  * Link used by every "Book a free audit call" button (the booking page).
