@@ -9,11 +9,12 @@
  * 2. A signed form token, fetched fresh from the REST API on page load so
  *    cached pages still work, that sets a minimum and maximum time to submit.
  * 3. A per-IP rate limit.
- * 4. Cloudflare Turnstile, verified on the server.
+ * 4. Cloudflare Turnstile, verified on the server. Turnstile switches on
+ *    by itself once both keys are set; until then the other checks run.
  *
  * Leads are then sent to HubSpot from the server, so no HubSpot key ever
- * reaches the browser. Settings come from wp-config.php constants, with
- * options as a fallback:
+ * reaches the browser. Without HubSpot settings the lead is only emailed.
+ * Settings come from wp-config.php constants, with options as a fallback:
  *
  *   IWEB_TURNSTILE_SITE_KEY          Turnstile site key (public).
  *   IWEB_TURNSTILE_SECRET_KEY        Turnstile secret key.
@@ -151,8 +152,6 @@ function iweb_lead_notices() {
 		'spam'    => array( 'error', __( 'You\'ve sent a few forms in a short time. Please wait a few minutes and try again.', 'iweb' ) ),
 		'upload'  => array( 'error', __( 'We couldn\'t accept an attachment. Files must be under 10MB and a common document or image type.', 'iweb' ) ),
 		/* translators: %s: contact email address. */
-		'config'  => array( 'error', sprintf( __( 'This form isn\'t available right now. Please email us at %s and we\'ll reply within 1 business day.', 'iweb' ), $email ) ),
-		/* translators: %s: contact email address. */
 		'failed'  => array( 'error', sprintf( __( 'Sorry, we couldn\'t send your details. Please email us at %s instead.', 'iweb' ), $email ) ),
 	);
 }
@@ -196,13 +195,6 @@ function iweb_lead_form_guard( $form ) {
 	<?php if ( iweb_turnstile_ready() ) : ?>
 		<div class="field field--full">
 			<div class="cf-turnstile" data-sitekey="<?php echo esc_attr( iweb_lead_setting( 'TURNSTILE_SITE_KEY' ) ); ?>" data-action="<?php echo esc_attr( 'iweb_' . $form ); ?>" data-size="flexible"></div>
-		</div>
-	<?php else : ?>
-		<div class="field field--full">
-			<?php
-			$iweb_notices = iweb_lead_notices();
-			printf( '<div class="notice notice--error" role="status">%s</div>', esc_html( $iweb_notices['config'][1] ) );
-			?>
 		</div>
 	<?php endif; ?>
 	<?php
@@ -290,10 +282,6 @@ function iweb_lead_check_human( $form ) {
 		iweb_lead_redirect( 'sent' );
 	}
 
-	if ( ! iweb_turnstile_ready() ) {
-		iweb_lead_redirect( 'config' );
-	}
-
 	// Time to submit: signed by the server, at least a few seconds, at most a day.
 	$ts  = isset( $_POST['iweb_ts'] ) ? absint( $_POST['iweb_ts'] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Missing
 	$sig = isset( $_POST['iweb_sig'] ) ? sanitize_text_field( wp_unslash( $_POST['iweb_sig'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
@@ -322,7 +310,12 @@ function iweb_lead_check_human( $form ) {
 
 	set_transient( $key, $count + 1, 15 * MINUTE_IN_SECONDS );
 
-	// Turnstile, verified with Cloudflare.
+	// Turnstile, verified with Cloudflare. Skipped until both keys are set,
+	// so the other checks still protect the forms in the meantime.
+	if ( ! iweb_turnstile_ready() ) {
+		return;
+	}
+
 	$token = isset( $_POST['cf-turnstile-response'] ) ? sanitize_text_field( wp_unslash( $_POST['cf-turnstile-response'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing
 
 	if ( '' === $token ) {
